@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peta Kemiskinan Indonesia 2024 — Dashboard GIS</title>
+<meta name="description" content="Dashboard peta kemiskinan per provinsi di Indonesia, Maret 2024. Data BPS, diolah dengan QGIS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/leaflet.css">
+<style>
+  :root{
+    --bg:#f6f4ef; --card:#ffffff; --ink:#1d1b18; --muted:#6b665d; --line:#e4dfd5;
+    --red:#b3171d; --red-soft:#fbe9e6; --blue:#1f5f9e; --blue-soft:#e6eef7;
+    --accent:var(--red); --accent-soft:var(--red-soft);
+    --radius:14px;
+  }
+  body.mode-gap{ --accent:var(--blue); --accent-soft:var(--blue-soft); }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1280px;margin:0 auto;padding:0 24px}
+
+  header{padding:36px 0 20px}
+  .eyebrow{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);transition:color .3s}
+  h1{font-size:clamp(28px,4vw,44px);line-height:1.1;margin:8px 0 10px;font-weight:800;letter-spacing:-.02em}
+  .lede{max-width:760px;color:var(--muted);font-size:16px;margin:0}
+
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+  .kpi .label{font-size:12.5px;color:var(--muted);font-weight:600}
+  .kpi .value{font-size:28px;font-weight:800;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi .value small{font-size:15px;font-weight:700;color:var(--muted);margin-left:2px}
+  .kpi .sub{font-size:13px;color:var(--muted);margin-top:2px}
+
+  .toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+  .seg{display:inline-flex;background:#ebe7de;border-radius:999px;padding:4px}
+  .seg button{border:0;background:transparent;font:inherit;font-weight:700;font-size:14px;padding:9px 18px;border-radius:999px;cursor:pointer;color:var(--muted);transition:all .2s}
+  .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .seg button .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:1px}
+  .hint{font-size:13.5px;color:var(--muted)}
+
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius)}
+  .map-card{position:relative;overflow:hidden;min-height:560px}
+  #map{position:absolute;inset:0;background:#dfe8ee}
+  .leaflet-container{font-family:inherit}
+
+  .legend{position:absolute;left:16px;bottom:16px;z-index:500;background:rgba(255,255,255,.95);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:190px;box-shadow:0 4px 14px rgba(0,0,0,.06)}
+  .legend h4{margin:0 0 8px;font-size:13px;font-weight:700}
+  .legend .row{display:flex;align-items:center;gap:9px;font-size:13px;font-variant-numeric:tabular-nums;margin:3px 0}
+  .legend .sw{width:22px;height:13px;border-radius:3px;border:1px solid rgba(0,0,0,.18)}
+  .legend .note{font-size:11.5px;color:var(--muted);margin-top:6px}
+
+  .info{position:absolute;right:16px;top:16px;z-index:500;width:250px;background:rgba(255,255,255,.96);border:1px solid var(--line);border-radius:12px;padding:14px 16px;box-shadow:0 4px 14px rgba(0,0,0,.08)}
+  .info .prov{font-weight:800;font-size:16px;margin-bottom:6px}
+  .info .empty{color:var(--muted);font-size:13.5px}
+  .info dl{display:grid;grid-template-columns:1fr auto;gap:4px 10px;margin:0;font-size:13.5px}
+  .info dt{color:var(--muted)}
+  .info dd{margin:0;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+  .info dd.hl{color:var(--accent)}
+
+  .side{display:flex;flex-direction:column;gap:18px}
+  .panel{padding:18px}
+  .panel h3{margin:0 0 4px;font-size:16px;font-weight:800}
+  .panel .desc{margin:0 0 12px;font-size:13px;color:var(--muted)}
+  table.rank{width:100%;border-collapse:collapse;font-size:13.5px}
+  table.rank td{padding:7px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+  table.rank tr{cursor:pointer}
+  table.rank tr:hover td{background:var(--accent-soft)}
+  table.rank td.n{width:26px;color:var(--muted);font-weight:700}
+  table.rank td.v{text-align:right;font-weight:700}
+  .bar{height:5px;border-radius:3px;background:var(--accent);margin-top:4px;opacity:.85;transition:background .3s}
+
+  .insights{margin:22px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .insight{padding:18px}
+  .insight .num{font-size:12px;font-weight:800;color:var(--accent);letter-spacing:.08em}
+  .insight h4{margin:6px 0 6px;font-size:15.5px;font-weight:800;line-height:1.3}
+  .insight p{margin:0;font-size:14px;color:var(--muted)}
+
+  footer{margin:28px 0 40px;padding-top:18px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  footer b{color:var(--ink)}
+  footer a{color:inherit}
+
+  .leaflet-tooltip.prov-tip{background:#1d1b18;color:#fff;border:0;border-radius:6px;font-weight:700;font-size:12.5px;padding:4px 8px;box-shadow:none}
+  .leaflet-tooltip.prov-tip:before{display:none}
+
+  @media (max-width:980px){
+    .grid{grid-template-columns:1fr}
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .insights{grid-template-columns:1fr}
+    footer{grid-template-columns:1fr}
+    .map-card{min-height:460px}
+    .info{width:210px}
+  }
+  @media (max-width:560px){
+    .info{position:static;width:auto;margin:0;border-radius:0;border-width:1px 0 0}
+    .map-card{display:flex;flex-direction:column}
+    #map{position:relative;height:380px;inset:auto}
+    #map{height:300px}
+    .legend{position:static;margin:0;border-radius:0;border-width:1px 0 0;box-shadow:none;display:grid;grid-template-columns:1fr 1fr;column-gap:12px}
+    .legend h4,.legend .note{grid-column:1/-1}
+    .legend .row{font-size:12px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow" id="eyebrow">Sistem Informasi Geografis · Maret 2024</div>
+    <h1>Peta Kemiskinan Indonesia per Provinsi</h1>
+    <p class="lede">Persentase penduduk miskin di 38 provinsi dan kesenjangan kemiskinan antara desa dan kota, berdasarkan data Badan Pusat Statistik (BPS) Maret 2024. Data mentah diolah dan dipetakan di QGIS, lalu diekspor ke web dengan qgis2web.</p>
+  </header>
+
+  <section class="kpis" id="kpis"></section>
+
+  <div class="toolbar">
+    <div class="seg" role="tablist" aria-label="Pilih peta">
+      <button class="on" data-mode="pct" role="tab"><span class="dot" style="background:#d32020"></span>Tingkat kemiskinan</button>
+      <button data-mode="gap" role="tab"><span class="dot" style="background:#2979b9"></span>Kesenjangan desa–kota</button>
+    </div>
+    <div class="hint">Arahkan kursor atau klik provinsi untuk melihat detailnya.</div>
+  </div>
+
+  <div class="grid">
+    <div class="card map-card">
+      <div id="map" aria-label="Peta provinsi Indonesia"></div>
+      <div class="legend" id="legend"></div>
+      <div class="info" id="info"></div>
+    </div>
+    <aside class="side">
+      <div class="card panel">
+        <h3 id="rankTitle"></h3>
+        <p class="desc" id="rankDesc"></p>
+        <table class="rank" id="rank"></table>
+      </div>
+    </aside>
+  </div>
+
+  <section class="insights" id="insights"></section>
+
+  <footer>
+    <div>
+      <b>Sumber data</b><br>
+      Badan Pusat Statistik (BPS), Jumlah dan Persentase Penduduk Miskin menurut Provinsi, Maret 2024.<br>
+      Batas wilayah 38 provinsi: Deny Herianto, <a href="https://github.com/denyherianto/indonesia-geojson-topojson-maps-with-38-provinces" target="_blank" rel="noopener">indonesia-geojson-topojson-maps-with-38-provinces</a> (CC BY 4.0).
+    </div>
+    <div>
+      <b>Metode</b><br>
+      Tabel BPS digabung (join) ke batas provinsi berdasarkan nama provinsi di QGIS. Kelas warna memakai Natural Breaks (Jenks) 5 kelas. Selisih = persentase kemiskinan desa − kota. DKI Jakarta tidak memiliki wilayah perdesaan sehingga tidak punya nilai selisih.<br>
+      Dibuat oleh <b>Albert</b> · 2802442575 · <a href="peta-qgis2web.html">Lihat peta asli hasil export qgis2web</a>
+    </div>
+  </footer>
+</div>
+
+<script src="js/leaflet.js"></script>
+<script src="data/PersentaseKemiskinanMaret2024_2.js"></script>
+<script>
+(function(){
+  var fmt = function(v, d){ return v == null ? '–' : Number(v).toLocaleString('id-ID',{minimumFractionDigits:d==null?2:d, maximumFractionDigits:d==null?2:d}); };
+
+  // Kelas warna diambil dari symbology QGIS (Natural Breaks / Jenks, 5 kelas)
+  var MODES = {
+    pct: {
+      field:'persen_total', unit:'%',
+      title:'Persentase penduduk miskin (%)',
+      rankTitle:'10 provinsi dengan kemiskinan tertinggi',
+      rankDesc:'Persentase penduduk miskin terhadap total penduduk provinsi.',
+      classes:[
+        [4.00, 5.37, 'rgb(255,245,240)'],
+        [5.37, 8.06, 'rgb(252,190,165)'],
+        [8.06, 14.57,'rgb(251,112,80)'],
+        [14.57,21.66,'rgb(211,32,32)'],
+        [21.66,32.97,'rgb(103,0,13)']
+      ]
+    },
+    gap: {
+      field:'gap_desa_kota', unit:' poin',
+      title:'Selisih desa − kota (poin %)',
+      rankTitle:'10 provinsi dengan kesenjangan terbesar',
+      rankDesc:'Selisih persentase kemiskinan desa dikurangi kota. Makin besar, makin timpang.',
+      classes:[
+        [-3.60, 0.75, 'rgb(247,251,255)'],
+        [0.75, 3.33,  'rgb(200,220,240)'],
+        [3.33, 7.15,  'rgb(115,178,216)'],
+        [7.15, 27.34, 'rgb(41,121,185)'],
+        [27.34,33.66, 'rgb(8,48,107)']
+      ],
+      nullNote:'Abu-abu: DKI Jakarta (tidak ada wilayah desa)'
+    }
+  };
+  var mode = 'pct';
+
+  var data = json_PersentaseKemiskinanMaret2024_2;
+  var props = data.features.map(function(f){ return f.properties; });
+
+  // ---- KPI ----
+  function maxBy(field){ return props.filter(function(p){return p[field]!=null;}).sort(function(a,b){return b[field]-a[field];})[0]; }
+  function minBy(field){ return props.filter(function(p){return p[field]!=null;}).sort(function(a,b){return a[field]-b[field];})[0]; }
+  var totalRibu = props.reduce(function(s,p){ return s + (p.jumlah_miskin_ribu||0); },0);
+  var hi = maxBy('persen_total'), lo = minBy('persen_total'), gapHi = maxBy('gap_desa_kota');
+  document.getElementById('kpis').innerHTML = [
+    ['Penduduk miskin nasional', fmt(totalRibu/1000,2)+'<small>juta</small>', '9,03% dari total penduduk'],
+    ['Kemiskinan tertinggi', fmt(hi.persen_total)+'<small>%</small>', hi.PROVINSI],
+    ['Kemiskinan terendah', fmt(lo.persen_total)+'<small>%</small>', lo.PROVINSI],
+    ['Kesenjangan desa–kota terbesar', fmt(gapHi.gap_desa_kota)+'<small>poin</small>', gapHi.PROVINSI]
+  ].map(function(k){ return '<div class="kpi"><div class="label">'+k[0]+'</div><div class="value">'+k[1]+'</div><div class="sub">'+k[2]+'</div></div>'; }).join('');
+
+  // ---- Peta ----
+  var map = L.map('map',{zoomControl:true, attributionControl:true, zoomSnap:0.25, scrollWheelZoom:false});
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a> · QGIS · qgis2web');
+  map.on('click', function(){ map.scrollWheelZoom.enable(); });
+
+  function colorFor(v){
+    if (v == null) return '#d9d6cf';
+    var c = MODES[mode].classes;
+    for (var i=0;i<c.length;i++){ if (v >= c[i][0] && v <= c[i][1]) return c[i][2]; }
+    return v < c[0][0] ? c[0][2] : c[c.length-1][2];
+  }
+  function style(f){
+    return { fillColor: colorFor(f.properties[MODES[mode].field]), fillOpacity:1, color:'#2b2b2b', weight:0.8, opacity:0.9 };
+  }
+
+  var selected = null;
+  var layer = L.geoJSON(data, {
+    style: style,
+    onEachFeature: function(f, l){
+      l.bindTooltip(f.properties.PROVINSI, {sticky:true, direction:'top', className:'prov-tip', offset:[0,-8]});
+      l.on({
+        mouseover: function(e){ e.target.setStyle({weight:2.5, color:'#111'}); e.target.bringToFront(); showInfo(f.properties); },
+        mouseout: function(e){ if (selected !== e.target) layer.resetStyle(e.target); showInfo(selected ? selected.feature.properties : null); },
+        click: function(e){ select(e.target); }
+      });
+    }
+  }).addTo(map);
+  map.fitBounds(layer.getBounds(), {padding:[10,10]});
+
+  function select(l){
+    if (selected && selected !== l) layer.resetStyle(selected);
+    selected = l;
+    l.setStyle({weight:3, color:'#111'}); l.bringToFront();
+    showInfo(l.feature.properties);
+  }
+
+  // ---- Panel info ----
+  function showInfo(p){
+    var el = document.getElementById('info');
+    if (!p){ el.innerHTML = '<div class="prov">Pilih provinsi</div><div class="empty">Arahkan kursor ke salah satu provinsi di peta atau klik nama di daftar peringkat.</div>'; return; }
+    var isPct = mode === 'pct';
+    el.innerHTML = '<div class="prov">'+p.PROVINSI+'</div><dl>'+
+      '<dt>Penduduk miskin</dt><dd>'+fmt(p.jumlah_miskin_ribu)+' rb</dd>'+
+      '<dt>Kemiskinan total</dt><dd class="'+(isPct?'hl':'')+'">'+fmt(p.persen_total)+'%</dd>'+
+      '<dt>Kemiskinan kota</dt><dd>'+fmt(p.persen_kota)+'%</dd>'+
+      '<dt>Kemiskinan desa</dt><dd>'+(p.persen_desa==null?'tidak ada desa':fmt(p.persen_desa)+'%')+'</dd>'+
+      '<dt>Selisih desa − kota</dt><dd class="'+(isPct?'':'hl')+'">'+(p.gap_desa_kota==null?'–':fmt(p.gap_desa_kota)+' poin')+'</dd>'+
+      '</dl>';
+  }
+
+  // ---- Legenda ----
+  function drawLegend(){
+    var m = MODES[mode];
+    var rows = m.classes.map(function(c){
+      return '<div class="row"><span class="sw" style="background:'+c[2]+'"></span>'+fmt(c[0],1)+' – '+fmt(c[1],1)+'</div>';
+    }).join('');
+    document.getElementById('legend').innerHTML = '<h4>'+m.title+'</h4>'+rows+(m.nullNote?'<div class="row"><span class="sw" style="background:#d9d6cf"></span>Tidak ada data</div><div class="note">'+m.nullNote+'</div>':'');
+  }
+
+  // ---- Peringkat ----
+  function drawRank(){
+    var m = MODES[mode];
+    document.getElementById('rankTitle').textContent = m.rankTitle;
+    document.getElementById('rankDesc').textContent = m.rankDesc;
+    var list = props.filter(function(p){ return p[m.field] != null; }).sort(function(a,b){ return b[m.field]-a[m.field]; }).slice(0,10);
+    var top = list[0][m.field];
+    document.getElementById('rank').innerHTML = list.map(function(p,i){
+      return '<tr data-prov="'+p.PROVINSI+'"><td class="n">'+(i+1)+'</td><td>'+p.PROVINSI+
+        '<div class="bar" style="width:'+Math.max(4, p[m.field]/top*100)+'%"></div></td><td class="v">'+fmt(p[m.field])+(mode==='pct'?'%':'')+'</td></tr>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('#rank tr'), function(tr){
+      tr.addEventListener('click', function(){
+        var name = tr.getAttribute('data-prov');
+        layer.eachLayer(function(l){
+          if (l.feature.properties.PROVINSI === name){ map.flyToBounds(l.getBounds(), {padding:[60,60], maxZoom:6, duration:0.8}); select(l); }
+        });
+      });
+    });
+  }
+
+  // ---- Temuan ----
+  function drawInsights(){
+    var papua = props.filter(function(p){ return /^Papua/.test(p.PROVINSI); });
+    var cards = [
+      ['01','Papua mendominasi peringkat atas', 'Enam provinsi di Pulau Papua semuanya memiliki persentase kemiskinan di atas 17%, hampir dua kali rata-rata nasional (9,03%). Papua Pegunungan menjadi yang tertinggi dengan '+fmt(hi.persen_total)+'%.'],
+      ['02','Kemiskinan terkonsentrasi di desa', 'Di '+props.filter(function(p){return p.gap_desa_kota!=null && p.gap_desa_kota>0;}).length+' dari 37 provinsi yang memiliki wilayah desa, kemiskinan desa lebih tinggi daripada kota. Kesenjangan paling tajam ada di Papua Tengah: 37,98% di desa dibanding 4,32% di kota.'],
+      ['03','Jambi dan Riau justru terbalik', 'Di Jambi (selisih −3,60 poin) dan Riau (−0,15 poin), kemiskinan di kota lebih tinggi daripada di desa — pola yang berlawanan dengan sebagian besar provinsi lain.']
+    ];
+    document.getElementById('insights').innerHTML = cards.map(function(c){
+      return '<div class="card insight"><div class="num">TEMUAN '+c[0]+'</div><h4>'+c[1]+'</h4><p>'+c[2]+'</p></div>';
+    }).join('');
+  }
+
+  // ---- Ganti mode ----
+  function setMode(m){
+    mode = m;
+    document.body.classList.toggle('mode-gap', m==='gap');
+    Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function(b){ b.classList.toggle('on', b.getAttribute('data-mode')===m); });
+    layer.setStyle(style);
+    if (selected) selected.setStyle({weight:3, color:'#111'});
+    drawLegend(); drawRank();
+    showInfo(selected ? selected.feature.properties : null);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function(b){
+    b.addEventListener('click', function(){ setMode(b.getAttribute('data-mode')); });
+  });
+
+  drawLegend(); drawRank(); drawInsights(); showInfo(null);
+})();
+</script>
+</body>
+</html>
